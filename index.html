@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1d5fbf">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>Mes séances muscu</title>
+<style>
+:root{--bg:#f1f5fb;--card:#fff;--fg:#14223a;--muted:#55657f;--line:#d3deee;--accent:#1d5fbf;--on:#fff;--soft:#e1ebf9;--danger:#a3362a}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1420;--card:#172033;--fg:#e6edf8;--muted:#9aabc6;--line:#2a3852;--accent:#7fb0ff;--on:#08162e;--soft:#1f2d47;--danger:#f09a8e;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.45 system-ui,sans-serif;padding:0 14px}
+main{max-width:620px;margin:0 auto;padding:18px 0 48px;display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font-size:27px}h2{margin:0;font-size:19px}
+button,input{font:inherit;color:inherit}
+button{background:var(--soft);border:1px solid transparent;border-radius:10px;padding:10px 13px;font-weight:600;cursor:pointer}
+button.p{background:var(--accent);color:var(--on)}
+button.d{background:none;color:var(--danger);border-color:var(--line)}
+input{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;width:100%;min-width:0}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:9px}
+.muted{color:var(--muted);font-size:14px}
+.set{display:grid;grid-template-columns:2em 1fr 1fr auto;gap:8px;align-items:center;font-variant-numeric:tabular-nums}
+.set button{padding:7px 11px}
+label{display:flex;flex-direction:column;gap:3px;font-size:14px;font-weight:600}
+.three{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+input[type=file]{font-size:14px}
+</style>
+<main id="app"></main>
+<script>
+(()=>{
+const KEY='carnet-muscu', app=document.getElementById('app');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const E=(nom,s,r,note='')=>({id:uid(),nom,s,r,note});
+const start=()=>({days:[
+ {id:'push',nom:'Lundi · Push',ex:[E('Développé couché',5,'5','Moyen à lourd'),E('Développé incliné',4,'8','Léger'),E('Strict press',5,'5','Le plus lourd possible'),E('Élévations latérales',5,'15','Léger'),E('Triceps barre au front',4,'10','Lourd'),E('Poulie triceps (superset)',3,'échec','Moyen, puis de plus en plus léger'),E('Pec fly',3,'15','Moyen')]},
+ {id:'pull',nom:'Mercredi · Pull',ex:[E('Soulevé de terre',5,'5'),E('Tractions',4,'12'),E('Curl inversé',4,'12'),E('Curl barre',4,'12'),E('Tirage vertical',3,'8'),E('Épaulé barre',4,'8'),E('Pull-over à la poulie',4,'10'),E('Biceps poulie vis-à-vis',3,'','À déterminer')]},
+ {id:'legs',nom:'Vendredi · Legs',ex:[E('Squat',5,'5'),E('Fentes bulgares',4,'10'),E('Soulevé de terre jambes tendues',4,'10'),E('Hip thrust',5,'10'),E('Leg curl',3,'8')]}
+],draft:{},log:[]});
+let data;
+try{const s=localStorage.getItem(KEY);data=s?JSON.parse(s):start()}
+catch(e){app.textContent='Impossible de lire les séances enregistrées sur ce téléphone.';return}
+let day=({3:'pull',5:'legs'})[new Date().getDay()]||'push', view='train', info='';
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data));return true}catch(e){alert('Enregistrement impossible : mémoire du téléphone pleine ou bloquée.');return false}};
+function h(tag,attrs,...kids){
+ const e=document.createElement(tag);
+ for(const [k,v] of Object.entries(attrs||{})){if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k==='value')e.value=v;else e.setAttribute(k,v)}
+ for(const c of kids.flat())if(c!=null&&c!==false&&c!=='')e.append(c);
+ return e;
+}
+const btn=(t,fn,c,label)=>h('button',{type:'button',class:c||'',onclick:fn,...(label?{'aria-label':label}:{})},t);
+const go=v=>{view=v;info='';render();scrollTo(0,0)};
+const date=d=>new Date(d).toLocaleDateString('fr-BE',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+const text=s=>s.map(x=>(x.w?x.w+' kg':'sans poids')+' × '+(x.r||'?')).join('  |  ');
+const last=id=>{for(const l of data.log){const e=l.ex.find(x=>x.id===id);if(e)return{date:l.date,sets:e.sets}}};
+const blank=n=>Array.from({length:n},()=>({w:'',r:''}));
+const cur=()=>data.days.find(d=>d.id===day)||data.days[0];
+
+function train(){
+ const d=cur(); if(!d)return[h('p',{},'Aucune séance. Ajoutez-en une.'),btn('+ Séance',addDay,'p')];
+ day=d.id;
+ const draft=data.draft[d.id]||(data.draft[d.id]={});
+ return [h('h1',{},'Mes séances'),
+  h('div',{class:'row'},data.days.map(x=>btn(x.nom,()=>{day=x.id;go('train')},x.id===d.id?'p':''))),
+  info&&h('p',{role:'status'},info),
+  d.ex.map(x=>{
+   const prev=last(x.id), sets=draft[x.id]||blank(x.s);
+   const keep=()=>{draft[x.id]=sets;save()};
+   return h('section',{class:'card'},h('h2',{},x.nom),
+    h('div',{class:'muted'},[x.s+' × '+(x.r||'à déterminer'),x.note].filter(Boolean).join(' · ')),
+    prev&&h('div',{class:'muted'},'Dernière fois ('+date(prev.date)+') : '+text(prev.sets)),
+    sets.map((s,i)=>{
+     const p=prev&&prev.sets[i];
+     const cell=(k,ph,mode)=>h('input',{inputmode:mode,value:s[k],placeholder:ph,'aria-label':x.nom+', série '+(i+1)+', '+(k==='w'?'poids en kg':'répétitions'),oninput:e=>{s[k]=e.target.value.trim();keep()}});
+     return h('div',{class:'set'},h('strong',{},String(i+1)),cell('w',p&&p.w?p.w+' kg':'kg','decimal'),cell('r',p&&p.r?p.r+' reps':'reps','numeric'),
+      btn('✕',()=>{sets.splice(i,1);keep();render()},'d','Retirer la série '+(i+1)));
+    }),
+    btn('+ Série',()=>{sets.push({w:'',r:''});keep();render()}));
+  }),
+  btn('Terminer et enregistrer la séance',finish,'p'),
+  h('div',{class:'row'},btn('Modifier les exercices',()=>go('edit')),btn('Historique',()=>go('log'))),
+  h('section',{class:'card'},h('h2',{},'Sauvegarde'),btn('Sauvegarder mes données',backup),
+   h('label',{},'Restaurer une sauvegarde',h('input',{type:'file',accept:'.json,application/json',onchange:e=>e.target.files[0]&&restore(e.target.files[0])})))];
+}
+function finish(){
+ const d=cur(), draft=data.draft[d.id]||{};
+ const ex=d.ex.map(x=>({id:x.id,nom:x.nom,sets:(draft[x.id]||[]).filter(s=>s.w||s.r)})).filter(x=>x.sets.length);
+ if(!ex.length){alert('Notez au moins une série avant de terminer.');return}
+ data.log.unshift({uid:uid(),date:Date.now(),day:d.nom,ex});
+ delete data.draft[d.id];
+ if(save()){info='Séance enregistrée.';render();scrollTo(0,0)}
+}
+function addDay(){
+ const n=(prompt('Nom de la nouvelle séance')||'').trim(); if(!n)return;
+ const d={id:uid(),nom:n,ex:[]};data.days.push(d);day=d.id;save();go('edit');
+}
+function edit(){
+ const d=cur();
+ const f=(obj,k,label,mode)=>h('label',{},label,h('input',{value:obj[k],inputmode:mode||'text',onchange:e=>{const v=e.target.value.trim();
+  if(k==='s'){obj.s=Math.min(20,Math.max(1,parseInt(v,10)||1));e.target.value=obj.s;const dr=data.draft[d.id];if(dr&&dr[obj.id]&&!dr[obj.id].some(s=>s.w||s.r))delete dr[obj.id]}
+  else if(k==='nom'&&!v)e.target.value=obj.nom;else obj[k]=v;save()}}));
+ return [h('h1',{},'Modifier la séance'),btn('← Retour',()=>go('train')),
+  f(d,'nom','Nom de la séance'),
+  d.ex.map((x,i)=>h('section',{class:'card'},f(x,'nom','Exercice'),h('div',{class:'three'},f(x,'s','Séries','numeric'),f(x,'r','Répétitions visées')),f(x,'note','Remarque (charge, tempo…)'),
+   h('div',{class:'row'},i>0&&btn('↑ Monter',()=>{d.ex.splice(i-1,0,...d.ex.splice(i,1));save();render()}),
+    btn('Supprimer',()=>{if(confirm('Supprimer « '+x.nom+' » ?')){d.ex.splice(i,1);save();render()}},'d')))),
+  btn('+ Ajouter un exercice',()=>{const n=(prompt('Nom de l’exercice')||'').trim();if(n){d.ex.push(E(n,4,'10'));save();render()}},'p'),
+  h('div',{class:'row'},btn('+ Nouvelle séance',addDay),btn('Supprimer cette séance',()=>{if(confirm('Supprimer la séance « '+d.nom+' » ? L’historique est conservé.')){data.days=data.days.filter(x=>x!==d);delete data.draft[d.id];save();go('train')}},'d'))];
+}
+function history(){
+ return [h('h1',{},'Historique'),btn('← Retour',()=>go('train')),
+  !data.log.length&&h('p',{class:'muted'},'Aucune séance enregistrée pour le moment.'),
+  data.log.map((l,i)=>h('section',{class:'card'},h('h2',{},date(l.date)),h('div',{class:'muted'},l.day),
+   l.ex.map(x=>h('div',{},h('strong',{},x.nom),h('div',{},text(x.sets)))),
+   btn('Supprimer',()=>{if(confirm('Supprimer cette séance de l’historique ?')){data.log.splice(i,1);save();render()}},'d')))];
+}
+function backup(){
+ h('a',{href:URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),download:'mes-seances.json'}).click();
+}
+async function restore(file){
+ try{
+  const n=JSON.parse(await file.text());
+  if(!Array.isArray(n.days)||!n.days.every(d=>d.id&&Array.isArray(d.ex))||!Array.isArray(n.log)||!n.draft)throw 0;
+  if(!confirm('Remplacer les données actuelles par cette sauvegarde ?'))return render();
+  data=n;if(save()){info='Sauvegarde restaurée.';render()}
+ }catch(e){alert('Ce fichier n’est pas une sauvegarde de séances.');render()}
+}
+function render(){app.replaceChildren(...[view==='edit'?edit():view==='log'?history():train()].flat(2).filter(Boolean))}
+render();
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+})();
+</script>
